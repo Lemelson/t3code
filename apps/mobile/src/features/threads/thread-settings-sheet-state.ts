@@ -5,6 +5,14 @@ export function modelFavoriteKey(provider: ProviderInstanceId, model: string): s
   return `${provider}:${model}`;
 }
 
+export function shouldFilterFavoriteModels(input: {
+  readonly favoritesOnly: boolean | null;
+  readonly favoritesLoaded: boolean;
+  readonly manageHidden: boolean;
+}): boolean {
+  return input.favoritesOnly === true && input.favoritesLoaded && !input.manageHidden;
+}
+
 export function favoritesFirst(
   models: ReadonlyArray<ModelOption>,
   favoriteKeys: ReadonlySet<string>,

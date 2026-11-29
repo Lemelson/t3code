@@ -14,6 +14,7 @@ import {
 import {
   canCommitPendingModel,
   pendingModelAfterPress,
+  shouldFilterFavoriteModels,
   visibleCatalogModels,
 } from "./thread-settings-sheet-state";
 
@@ -73,6 +74,14 @@ afterEach(() => {
 });
 
 describe("thread settings sheet state", () => {
+  it("applies the saved favorites filter once favorites are known and outside visibility management", () => {
+    const catalog = { favoritesOnly: true, favoritesLoaded: true, manageHidden: false };
+    expect(shouldFilterFavoriteModels(catalog)).toBe(true);
+    expect(shouldFilterFavoriteModels({ ...catalog, favoritesOnly: null })).toBe(false);
+    expect(shouldFilterFavoriteModels({ ...catalog, favoritesOnly: false })).toBe(false);
+    expect(shouldFilterFavoriteModels({ ...catalog, favoritesLoaded: false })).toBe(false);
+    expect(shouldFilterFavoriteModels({ ...catalog, manageHidden: true })).toBe(false);
+  });
   it("preserves in-progress edits when the staged model is pressed again", () => {
     rememberModelOptions("codex", "gpt-next", [{ id: "effort", value: "medium" }]);
     const pending = modelOption("gpt-next", [{ id: "effort", value: "high" }]);

@@ -118,11 +118,29 @@ describe("mobile connection storage", () => {
     });
   });
 
-  it("ignores invalid tab-order entries without dropping other saved preferences", async () => {
+  it("remembers both values of the model picker's Favorites only filter", async () => {
+    await savePreferencesPatch({ baseFontSize: 19 });
+    await expect(loadPreferences()).resolves.toEqual({ baseFontSize: 19 });
+
+    await savePreferencesPatch({ modelPickerFavoritesOnly: true });
+    await expect(loadPreferences()).resolves.toEqual({
+      baseFontSize: 19,
+      modelPickerFavoritesOnly: true,
+    });
+
+    await savePreferencesPatch({ modelPickerFavoritesOnly: false });
+    await expect(loadPreferences()).resolves.toEqual({
+      baseFontSize: 19,
+      modelPickerFavoritesOnly: false,
+    });
+  });
+
+  it("ignores invalid tab-order entries and favorites filters without dropping other preferences", async () => {
     mocks.setPreferencesJson(
       JSON.stringify({
         navigationTabOrder: ["usage", null, 4, "threads"],
         hiddenNavigationTabs: ["home", null],
+        modelPickerFavoritesOnly: "yes",
         baseFontSize: 18,
       }),
       1,
