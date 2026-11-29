@@ -98,7 +98,7 @@ import { useSelectedThreadWorktree } from "../../state/use-selected-thread-workt
 import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace-snapshot-refresh";
 import { threadAllowsProviderSwitch } from "../../state/thread-provider-switching";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
-import { mobilePreferencesAtom } from "../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useNewTaskFlow } from "./new-task-flow-provider";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -122,6 +122,7 @@ import {
   modelFavoriteKey,
   pendingModelAfterPress,
   providerSectionIsCollapsed,
+  shouldFilterFavoriteModels,
   visibleCatalogModels,
 } from "./thread-settings-sheet-state";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
@@ -333,7 +334,8 @@ type ThreadSettingsSessionValue = {
   readonly providerExpansionOverrides: ReadonlySet<string>;
   readonly hasLegacyModels: boolean;
   readonly pendingModel: ModelOption | null;
-  readonly favoritesOnly: boolean;
+  readonly favoritesOnly: boolean | null;
+  readonly filterFavoriteModels: boolean;
   readonly providerFilter: string | null;
   readonly searchQuery: string;
   readonly showLegacy: boolean;
@@ -342,7 +344,7 @@ type ThreadSettingsSessionValue = {
   readonly isApplied: (option: ModelOption) => boolean;
   readonly isDisplayed: (option: ModelOption) => boolean;
   readonly pressModel: (option: ModelOption) => void;
-  readonly setFavoritesOnly: (favoritesOnly: boolean) => void;
+  readonly toggleFavoritesOnly: () => void;
   readonly setProviderFilter: (providerKey: string | null) => void;
   readonly setSearchQuery: (query: string) => void;
   readonly setShowLegacy: (showLegacy: boolean) => void;
@@ -360,6 +362,7 @@ function ThreadSettingsSessionProvider(
   const messages = useMessages();
   const registry = use(RegistryContext);
   const preferences = useAtomValue(mobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
   const configs = useAtomValue(environmentServerConfigsAtom);
   const config = props.environmentId ? configs.get(props.environmentId) : undefined;
   const settings = config?.settings;
@@ -509,7 +512,22 @@ function ThreadSettingsSessionProvider(
     });
   };
   const [showLegacyToggle, setShowLegacyToggle] = useState(false);
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const favoritesOnly = AsyncResult.isSuccess(preferences)
+    ? preferences.value.modelPickerFavoritesOnly === true
+    : null;
+  const filterFavoriteModels = shouldFilterFavoriteModels({
+    favoritesOnly,
+    favoritesLoaded,
+    manageHidden,
+  });
+  const toggleFavoritesOnly = () => {
+    if (favoritesOnly === null) return;
+    void savePreferences({
+      transform: (current) => ({
+        modelPickerFavoritesOnly: current.modelPickerFavoritesOnly !== true,
+      }),
+    });
+  };
   const [providerFilter, setProviderFilter] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [providerExpansionOverrides, setProviderExpansionOverrides] = useState<ReadonlySet<string>>(
@@ -671,6 +689,7 @@ function ThreadSettingsSessionProvider(
     hasLegacyModels,
     pendingModel,
     favoritesOnly,
+    filterFavoriteModels,
     providerFilter,
     searchQuery,
     showLegacy: showLegacyToggle,
@@ -679,7 +698,7 @@ function ThreadSettingsSessionProvider(
     isApplied,
     isDisplayed,
     pressModel,
-    setFavoritesOnly,
+    toggleFavoritesOnly,
     setProviderFilter,
     setSearchQuery,
     setShowLegacy: setShowLegacyToggle,
@@ -858,7 +877,7 @@ function subProviderCatalogItems(
   if (
     !group.subProviders?.length ||
     session.searchQuery.trim().length > 0 ||
-    session.favoritesOnly
+    session.filterFavoriteModels
   ) {
     return null;
   }
@@ -912,12 +931,12 @@ function buildThreadSettingsCatalogItems(
       providerLabel: group.providerLabel,
       query: session.searchQuery,
       favoriteKeys: session.favoriteKeys,
-      favoritesOnly: session.favoritesOnly,
+      favoritesOnly: session.filterFavoriteModels,
       showLegacy: session.manageHidden || session.showLegacy,
       isDisplayed: session.isDisplayed,
     });
     const updateRequiredNotice =
-      group.updateRequired && !session.favoritesOnly
+      group.updateRequired && !session.filterFavoriteModels
         ? formatProviderUpdateRequiredNotice(
             group.updateRequired,
             session.searchQuery,
@@ -931,7 +950,7 @@ function buildThreadSettingsCatalogItems(
     const isPrimary = driver !== undefined && PRIMARY_PROVIDER_DRIVERS.has(driver);
     const containsAppliedSelection = group.models.some(session.isApplied);
     const isNarrowed =
-      session.favoritesOnly ||
+      session.filterFavoriteModels ||
       session.providerFilter !== null ||
       session.searchQuery.trim().length > 0;
     const collapsible = !isNarrowed;
@@ -1126,7 +1145,7 @@ function ThreadSettingsMainContent(props: {
   const animationsReady = listLoaded && !reducedMotion && !reduceMotionEnabled;
   const catalogItems = buildThreadSettingsCatalogItems(session, m, locale);
   const hasActiveCatalogFilter =
-    session.favoritesOnly ||
+    session.filterFavoriteModels ||
     session.providerFilter !== null ||
     session.searchQuery.trim().length > 0;
   const listItems = [
@@ -1155,7 +1174,7 @@ function ThreadSettingsMainContent(props: {
       content = (
         <View className="items-center px-8 py-14">
           <Text className="text-center text-sm text-foreground-muted">
-            {session.favoritesOnly &&
+            {session.filterFavoriteModels &&
             session.providerFilter === null &&
             session.searchQuery.trim().length === 0
               ? gt("No favorite models")
@@ -1350,7 +1369,7 @@ function ThreadSettingsModelsScreen() {
   const presentation = useThreadSettingsPickerPresentation();
   const navigation = useNavigation<NativeStackNavigationProp<ThreadSettingsPickerStackParams>>();
   const hasCustomCatalogFilter =
-    session.favoritesOnly || session.providerFilter !== null || session.showLegacy;
+    session.filterFavoriteModels || session.providerFilter !== null || session.showLegacy;
   const commitAndClose = useEffectEvent(() => {
     if (!session.commitPendingModel()) return;
     presentation.onClose();
@@ -1390,8 +1409,9 @@ function ThreadSettingsModelsScreen() {
               {
                 id: "favorites-only",
                 title: gt("Favorites only"),
-                selected: session.favoritesOnly,
-                onPress: () => session.setFavoritesOnly(!session.favoritesOnly),
+                disabled: session.favoritesOnly === null,
+                selected: session.favoritesOnly === true,
+                onPress: session.toggleFavoritesOnly,
               },
               {
                 id: "provider",
