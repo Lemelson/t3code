@@ -3,7 +3,7 @@ import type { RecorderState, RecordingStatus } from "expo-audio";
 import { msg, type Msg } from "gt-react-native";
 import { translatableMessage } from "@t3tools/client-runtime/errors";
 import { Platform } from "react-native";
-import { isAppActive, subscribeAppActive } from "../lib/appState";
+import { isAppActive, subscribeAppActive, subscribeAppState } from "../lib/appState";
 import type { NativeVoiceRecorder } from "../features/voice-input/lazyVoiceRecorder";
 
 import {
@@ -62,17 +62,25 @@ export async function getLocalVoiceTranscriber(): Promise<VoiceTranscriber | nul
         locale: prepared.locale,
         ...(module.LiveVoiceRecorder && startLive
           ? {
-              start: (uri: string, { signal }: { signal: AbortSignal }) =>
-                // Background capture uses Expo's M4A recorder. Transcribe that file on stop.
-                uri.endsWith(".m4a")
-                  ? Promise.resolve(null)
-                  : runOperation(module, signal, "transcription-failed", (id) =>
-                      startLive(id, uri, prepared.locale, prepared.mode),
-                    ).catch((error: unknown) => {
-                      // If Android suspended live recognition, replay the saved PCM on return.
-                      if (!signal.aborted && !isAppActive()) return null;
-                      throw error;
-                    }),
+              async start(uri: string, { signal }: { signal: AbortSignal }) {
+                // Expo records M4A in the foreground service. Transcribe the file on stop.
+                if (uri.endsWith(".m4a")) return null;
+                let backgrounded = false;
+                const unsubscribe = subscribeAppState(() => {
+                  if (!isAppActive()) backgrounded = true;
+                });
+                try {
+                  return await runOperation(module, signal, "transcription-failed", (id) =>
+                    startLive(id, uri, prepared.locale, prepared.mode),
+                  );
+                } catch (error) {
+                  // Live recognition can report the interruption after the app is active again.
+                  if (!signal.aborted && (backgrounded || !isAppActive())) return null;
+                  throw error;
+                } finally {
+                  unsubscribe();
+                }
+              },
             }
           : {}),
         transcribe: async (uri, { signal }) => {
