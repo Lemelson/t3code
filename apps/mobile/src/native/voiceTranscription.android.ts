@@ -62,9 +62,12 @@ export async function getLocalVoiceTranscriber(): Promise<VoiceTranscriber | nul
         ...(module.LiveVoiceRecorder && startLive
           ? {
               start: (uri: string, { signal }: { signal: AbortSignal }) =>
-                runOperation(module, signal, "transcription-failed", (id) =>
-                  startLive(id, uri, prepared.locale, prepared.mode),
-                ),
+                // Background capture uses Expo's M4A recorder. Transcribe that file on stop.
+                uri.endsWith(".m4a")
+                  ? Promise.resolve(null)
+                  : runOperation(module, signal, "transcription-failed", (id) =>
+                      startLive(id, uri, prepared.locale, prepared.mode),
+                    ),
             }
           : {}),
         transcribe: (uri, { signal }) =>

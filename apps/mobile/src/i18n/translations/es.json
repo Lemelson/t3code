@@ -1,4 +1,6 @@
 {
+  "d7911d3e287e5df4": "Seguir grabando en segundo plano",
+  "7ac999bc539038e4": "Mantén el micrófono activo al cambiar de app o bloquear la pantalla. Si se desactiva, la grabación se detiene y se guarda en el borrador.",
   "50b334d6f70f8d11": "Audio original",
   "e5b62c3f63ffccc9": "Adjunta la grabación sin transcribirla cuando el modelo admita audio.",
   "a412efdadf33bfca": "Este modelo admite audio. Puedes activar el audio original en los ajustes de voz.",

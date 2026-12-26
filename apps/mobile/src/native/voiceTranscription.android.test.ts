@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   prepare: vi.fn<(id: number) => Promise<{ locale: string; mode: number }>>(),
   transcribe: vi.fn<(id: number, uri: string, locale: string, mode: number) => Promise<string>>(),
   cancel: vi.fn<(id: number) => Promise<void>>(),
+  startLive: vi.fn(async () => "live"),
   LiveVoiceRecorder: class {
     readonly uri = "file:///live.pcm";
   },
@@ -87,6 +88,7 @@ it.each([
   await controller.start();
   if (phase === "transcription") await controller.stop();
 
+  expect(mocks.startLive).not.toHaveBeenCalled();
   expect(controller.currentState).toMatchObject({ phase: "error", errorAction: "retry" });
   expect(commit).not.toHaveBeenCalled();
   expect(draft.text).toBe("Preserved draft.");

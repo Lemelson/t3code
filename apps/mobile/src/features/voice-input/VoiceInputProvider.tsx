@@ -134,14 +134,17 @@ export const voiceInputAtom = Atom.make((get) => {
   let keepAwakeSequence = 0;
   let audioToken: ReturnType<typeof acquireAudioSession> | null = null;
   let recordingMicrophoneOrder: ReadonlyArray<MicrophoneEntry> | null = null;
+  let backgroundRecording = false;
   const permission = createVoiceRecordingPermission(() => {
+    if (backgroundRecording && session.controller.currentState.phase === "recording") return;
     void session.controller.appMovedToBackground(
       Platform.OS === "android" ? "finish" : "interrupt",
     );
   });
   const recorder = createLazyVoiceRecorder({
     getDestination: () =>
-      session.getSnapshot().rawAudio || registry.get(voiceRouteAtom) !== null
+      // Only Expo's file recorder runs a microphone foreground service on Android.
+      backgroundRecording || session.getSnapshot().rawAudio || registry.get(voiceRouteAtom) !== null
         ? "environment"
         : "local",
     create: (destination) =>
@@ -194,6 +197,8 @@ export const voiceInputAtom = Atom.make((get) => {
                 Effect.orElseSucceed(() => null),
               ),
             );
+        backgroundRecording =
+          Platform.OS === "android" && preferences?.backgroundRecording === true;
         recordingMicrophoneOrder = preferences
           ? deviceMicrophoneOrder(preferences.microphones)
           : null;
@@ -201,6 +206,7 @@ export const voiceInputAtom = Atom.make((get) => {
           Platform.OS === "ios" && recordingMicrophoneOrder?.[0]?.kind === "builtIn";
         // iOS doNotMix adds ~800 ms to AVAudioSession.setActive(true) even when idle.
         await activateAudioSession(token, {
+          backgroundRecording,
           allowBluetoothRecording: !builtInMicFirst,
           mixWithOthers: Platform.OS === "ios",
         });
@@ -210,6 +216,7 @@ export const voiceInputAtom = Atom.make((get) => {
       }
     },
     releaseRecording: async () => {
+      if (backgroundRecording) recorder.release();
       if (audioToken) await releaseAudioSession(audioToken);
       audioToken = null;
     },

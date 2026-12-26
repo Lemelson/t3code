@@ -1,4 +1,6 @@
 {
+  "d7911d3e287e5df4": "Fortsätt spela in i bakgrunden",
+  "7ac999bc539038e4": "Mikrofonen förblir på när du byter app eller låser skärmen. Om funktionen är avstängd avslutas inspelningen och sparas i utkastet.",
   "50b334d6f70f8d11": "Originalljud",
   "e5b62c3f63ffccc9": "Bifoga inspelningen utan att transkribera den när modellen stöder ljud.",
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",
