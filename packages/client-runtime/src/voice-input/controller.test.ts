@@ -123,6 +123,22 @@ describe("environment voice input", () => {
     });
   });
 
+  it.each([false, true])("keeps a backgrounded take exactly once (raw audio %s)", async (raw) => {
+    const attach = vi.fn(async () => undefined);
+    const { controller, commits, recorder, deleted } = createHarness({
+      getRecordingHandler: () => (raw ? attach : null),
+    });
+    await controller.start();
+    const finishing = controller.appMovedToBackground("finish");
+    await controller.appMovedToBackground("finish");
+    await finishing;
+    expect(recorder.stop).toHaveBeenCalledOnce();
+    expect(attach).toHaveBeenCalledTimes(raw ? 1 : 0);
+    expect(commits.map((commit) => commit.text)).toEqual(raw ? [] : ["hello new text"]);
+    expect(deleted).toEqual([recorder.uri]);
+    expect(controller.currentState.phase).toBe("idle");
+  });
+
   it("commits raw audio in the background while the microphone is still releasing", async () => {
     const releasing = deferred<void>();
     const committed = deferred<void>();

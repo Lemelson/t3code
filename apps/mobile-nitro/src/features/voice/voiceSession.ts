@@ -300,7 +300,9 @@ class GlobalVoiceSession {
     });
     this.unsubscribeAppState = onAppStateChange((state) => {
       if (state === "background") {
-        void this.controller?.appMovedToBackground();
+        void this.controller?.appMovedToBackground(
+          Platform.OS === "android" ? "finish" : "interrupt",
+        );
       }
     });
     this.controller = new VoiceInputController({
