@@ -601,7 +601,8 @@ export class VoiceInputController {
     return this.discardRecording(failure);
   }
 
-  appMovedToBackground(): Promise<void> | void {
+  appMovedToBackground(action: "finish" | "interrupt" = "interrupt"): Promise<void> | void {
+    if (this.state.phase === "recording" && action === "finish") return this.stop();
     return this.interruptRecording(
       this.state.phase === "preparing"
         ? translatableMessage(msg("Voice input stopped when the app moved to the background."))

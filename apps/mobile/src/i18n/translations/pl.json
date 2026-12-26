@@ -1,4 +1,7 @@
 {
+  "cfc53a0f81fe9b62": "Transkrypcja na urządzeniu rozpoczyna się po zatrzymaniu nagrania i może trwać tyle samo co nagranie.",
+  "d7911d3e287e5df4": "Kontynuuj nagrywanie w tle",
+  "7ac999bc539038e4": "Mikrofon pozostaje włączony po zmianie aplikacji lub zablokowaniu ekranu. Po wyłączeniu tej opcji nagranie kończy się i trafia do wersji roboczej.",
   "50b334d6f70f8d11": "Oryginalne audio",
   "e5b62c3f63ffccc9": "Jeśli model obsługuje dźwięk, załącz nagranie zamiast je transkrybować.",
   "a412efdadf33bfca": "Ten model obsługuje dźwięk. W ustawieniach głosu możesz włączyć oryginalne audio.",

@@ -66,6 +66,7 @@ export function activateAudioSession(
     readonly nativePlayback?: boolean;
     readonly allowBluetoothRecording?: boolean;
     readonly backgroundPlayback?: boolean;
+    readonly backgroundRecording?: boolean;
     readonly mixWithOthers?: boolean;
   } = {},
 ): Promise<boolean> {
@@ -75,6 +76,7 @@ export function activateAudioSession(
     if (options.nativePlayback) return true;
     await setAudioModeAsync({
       allowsRecording: token.kind === "recording",
+      allowsBackgroundRecording: token.kind === "recording" && options.backgroundRecording === true,
       ...(token.kind === "recording" && options.allowBluetoothRecording === false
         ? { allowBluetoothRecording: false }
         : {}),

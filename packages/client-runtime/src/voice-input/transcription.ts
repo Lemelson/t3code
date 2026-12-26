@@ -28,6 +28,37 @@ export type VoiceTranscriber = {
   readonly prepare: (options: VoiceTranscriptionOptions) => Promise<PreparedVoiceTranscription>;
 };
 
+// Android can reconnect while a file is being recorded. Keep the original grant, but
+// prepare against the current connection when finishing or retrying the same take.
+export function reconnectingFileTranscriber(
+  initial: VoiceTranscriber,
+  current: () => VoiceTranscriber | null,
+): VoiceTranscriber {
+  return {
+    async prepare(options) {
+      let source: VoiceTranscriber | null = initial;
+      let prepared = await initial.prepare(options);
+      return {
+        get locale() {
+          return prepared.locale;
+        },
+        async transcribe(uri, options) {
+          const next = current();
+          if (!next) {
+            throw new VoiceTranscriptionError({
+              code: "unavailable",
+              ...translatableMessage(msg("Voice transcription is not available.")),
+            });
+          }
+          if (next !== source) prepared = await next.prepare(options);
+          source = null; // A retry must not reuse a failed preflight or its aborted signal.
+          return prepared.transcribe(uri, options);
+        },
+      };
+    },
+  };
+}
+
 const VoiceTranscriptionErrorCode = Schema.Literals([
   "unavailable",
   "unsupported-locale",

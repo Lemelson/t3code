@@ -3,6 +3,7 @@ import type { RecorderState, RecordingStatus } from "expo-audio";
 import { msg, type Msg } from "gt-react-native";
 import { translatableMessage } from "@t3tools/client-runtime/errors";
 import { Platform } from "react-native";
+import { isAppActive, subscribeAppActive, subscribeAppState } from "../lib/appState";
 import type { NativeVoiceRecorder } from "../features/voice-input/lazyVoiceRecorder";
 
 import {
@@ -61,16 +62,44 @@ export async function getLocalVoiceTranscriber(): Promise<VoiceTranscriber | nul
         locale: prepared.locale,
         ...(module.LiveVoiceRecorder && startLive
           ? {
-              start: (uri: string, { signal }: { signal: AbortSignal }) =>
-                runOperation(module, signal, "transcription-failed", (id) =>
-                  startLive(id, uri, prepared.locale, prepared.mode),
-                ),
+              async start(uri: string, { signal }: { signal: AbortSignal }) {
+                // Expo records M4A in the foreground service. Transcribe the file on stop.
+                if (uri.endsWith(".m4a")) return null;
+                let backgrounded = false;
+                const unsubscribe = subscribeAppState(() => {
+                  if (!isAppActive()) backgrounded = true;
+                });
+                try {
+                  return await runOperation(module, signal, "transcription-failed", (id) =>
+                    startLive(id, uri, prepared.locale, prepared.mode),
+                  );
+                } catch (error) {
+                  // Live recognition can report the interruption after the app is active again.
+                  if (!signal.aborted && (backgrounded || !isAppActive())) return null;
+                  throw error;
+                } finally {
+                  unsubscribe();
+                }
+              },
             }
           : {}),
-        transcribe: (uri, { signal }) =>
-          runOperation(module, signal, "transcription-failed", (id) =>
+        transcribe: async (uri, { signal }) => {
+          throwIfVoiceTranscriptionAborted(signal);
+          if (!isAppActive()) {
+            await new Promise<void>((resolve) => {
+              const resume = () => {
+                unsubscribe();
+                signal.removeEventListener("abort", resume);
+                resolve();
+              };
+              const unsubscribe = subscribeAppActive(resume);
+              signal.addEventListener("abort", resume, { once: true });
+            });
+          }
+          return runOperation(module, signal, "transcription-failed", (id) =>
             module.transcribe(id, uri, prepared.locale, prepared.mode),
-          ),
+          );
+        },
       };
     },
   };

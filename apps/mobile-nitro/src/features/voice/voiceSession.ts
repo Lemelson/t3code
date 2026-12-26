@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   VoiceInputController,
+  reconnectingFileTranscriber,
   resolveVoiceInputState,
   VoiceTranscriptionError,
   throwIfVoiceTranscriptionAborted,
@@ -25,7 +26,12 @@ import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { whenLaunchSettled } from "../../platform/startupTrace.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { dictationEnabledAtom, getNativeVoice, voiceRouteAtom } from "../../state/voice.ts";
+import {
+  dictationEnabledAtom,
+  getNativeVoice,
+  voiceGrantAtom,
+  voiceRouteAtom,
+} from "../../state/voice.ts";
 import {
   type MicrophoneEntry,
   microphoneOrder,
@@ -281,9 +287,12 @@ class GlobalVoiceSession {
 
   private ensureController(): VoiceInputController {
     if (this.controller !== null) return this.controller;
-    this.unsubscribeRoute = appAtomRegistry.subscribe(voiceRouteAtom, () => {
-      if (!this.snapshot.rawAudio) this.controller?.cancel();
-    });
+    this.unsubscribeRoute = appAtomRegistry.subscribe<unknown>(
+      Platform.OS === "android" ? voiceGrantAtom : voiceRouteAtom,
+      () => {
+        if (!this.snapshot.rawAudio) this.controller?.cancel();
+      },
+    );
     this.unsubscribeRawAudio = appAtomRegistry.subscribe(rawAudioEnabledAtom, (enabled) => {
       const { rawAudio, state } = this.snapshot;
       if (!enabled && rawAudio && (state.phase === "preparing" || state.phase === "error")) {
@@ -300,7 +309,9 @@ class GlobalVoiceSession {
     });
     this.unsubscribeAppState = onAppStateChange((state) => {
       if (state === "background") {
-        void this.controller?.appMovedToBackground();
+        void this.controller?.appMovedToBackground(
+          Platform.OS === "android" ? "finish" : "interrupt",
+        );
       }
     });
     this.controller = new VoiceInputController({
@@ -311,7 +322,15 @@ class GlobalVoiceSession {
       getRecordingHandler: () => this.target?.recordingHandler ?? null,
       getTranscriber: () => {
         const route = appAtomRegistry.get(voiceRouteAtom);
-        if (route !== null) return route.transcriber;
+        if (route) {
+          if (Platform.OS !== "android" || !route.transcriber) return route.transcriber;
+          const grant = appAtomRegistry.get(voiceGrantAtom);
+          return reconnectingFileTranscriber(route.transcriber, () =>
+            appAtomRegistry.get(voiceGrantAtom) === grant
+              ? (appAtomRegistry.get(voiceRouteAtom)?.transcriber ?? null)
+              : null,
+          );
+        }
         return isLocalAppleSpeechAvailable() ? appleTranscriber : null;
       },
       requestPermission: async () => {

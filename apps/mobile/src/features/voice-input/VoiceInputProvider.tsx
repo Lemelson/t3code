@@ -23,6 +23,7 @@ import { createVoiceRecorder } from "../../native/voiceRecorder";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { getNativeShowcaseScene } from "../showcase/nativeShowcaseScene";
 import {
+  reconnectingFileTranscriber,
   resolveVoiceInputState,
   voiceInputBlocksSubmission,
   type VoiceTranscriber,
@@ -134,12 +135,17 @@ export const voiceInputAtom = Atom.make((get) => {
   let keepAwakeSequence = 0;
   let audioToken: ReturnType<typeof acquireAudioSession> | null = null;
   let recordingMicrophoneOrder: ReadonlyArray<MicrophoneEntry> | null = null;
+  let backgroundRecording = false;
   const permission = createVoiceRecordingPermission(() => {
-    void session.controller.appMovedToBackground();
+    if (backgroundRecording && session.controller.currentState.phase === "recording") return;
+    void session.controller.appMovedToBackground(
+      Platform.OS === "android" ? "finish" : "interrupt",
+    );
   });
   const recorder = createLazyVoiceRecorder({
     getDestination: () =>
-      session.getSnapshot().rawAudio || registry.get(voiceRouteAtom) !== null
+      // Only Expo's file recorder runs a microphone foreground service on Android.
+      backgroundRecording || session.getSnapshot().rawAudio || registry.get(voiceRouteAtom) !== null
         ? "environment"
         : "local",
     create: (destination) =>
@@ -175,7 +181,15 @@ export const voiceInputAtom = Atom.make((get) => {
       rawAudio ? registry.get(rawAudioChoiceAtom) === true : registry.get(voiceInputAvailableAtom),
     getTranscriber: () => {
       const route = registry.get(voiceRouteAtom);
-      if (route) return route.transcriber;
+      if (route) {
+        if (Platform.OS !== "android" || !route.transcriber) return route.transcriber;
+        const grant = registry.get(voiceGrantAtom);
+        return reconnectingFileTranscriber(route.transcriber, () =>
+          registry.get(voiceGrantAtom) === grant
+            ? (registry.get(voiceRouteAtom)?.transcriber ?? null)
+            : null,
+        );
+      }
       const transcriber = registry.get(localVoiceTranscriberAtom);
       return transcriber === "checking" ? null : transcriber;
     },
@@ -192,6 +206,8 @@ export const voiceInputAtom = Atom.make((get) => {
                 Effect.orElseSucceed(() => null),
               ),
             );
+        backgroundRecording =
+          Platform.OS === "android" && preferences?.backgroundRecording === true;
         recordingMicrophoneOrder = preferences
           ? deviceMicrophoneOrder(preferences.microphones)
           : null;
@@ -199,6 +215,7 @@ export const voiceInputAtom = Atom.make((get) => {
           Platform.OS === "ios" && recordingMicrophoneOrder?.[0]?.kind === "builtIn";
         // iOS doNotMix adds ~800 ms to AVAudioSession.setActive(true) even when idle.
         await activateAudioSession(token, {
+          backgroundRecording,
           allowBluetoothRecording: !builtInMicFirst,
           mixWithOthers: Platform.OS === "ios",
         });
@@ -208,6 +225,7 @@ export const voiceInputAtom = Atom.make((get) => {
       }
     },
     releaseRecording: async () => {
+      if (backgroundRecording) recorder.release();
       if (audioToken) await releaseAudioSession(audioToken);
       audioToken = null;
     },
@@ -221,7 +239,7 @@ export const voiceInputAtom = Atom.make((get) => {
     publishAudioLevels: (levels) => audioLevels.set(levels),
     keepAwake: () => keepScreenAwake(`voice-input:${++keepAwakeSequence}`),
   });
-  get.subscribe(voiceRouteAtom, () => {
+  get.subscribe<unknown>(Platform.OS === "android" ? voiceGrantAtom : voiceRouteAtom, () => {
     if (!session.getSnapshot().rawAudio) session.controller.cancel();
   });
   get.subscribe(rawAudioChoiceAtom, (enabled) => {
