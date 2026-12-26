@@ -20,6 +20,13 @@ internal suspend fun <T> withRecordedPcm(
   uri: String,
   transcribe: suspend (File) -> T
 ): T {
+  // LiveVoiceRecorder already writes 16 kHz mono PCM. Its controller owns the file until retry.
+  if (uri.endsWith(".pcm")) {
+    val live = File(requireNotNull(Uri.parse(uri).path)).canonicalFile
+    require(live.parentFile == context.cacheDir.canonicalFile && live.name.startsWith("dictation-live-"))
+    requireCompleteAudio(live.length() > 0 && live.length() % 2 == 0L) { "Incomplete voice recording." }
+    return transcribe(live)
+  }
   val pcm = File.createTempFile("dictation-", ".pcm", context.cacheDir)
   try {
     try {

@@ -368,7 +368,13 @@ export function SettingsVoiceRouteScreen() {
           </SettingsSection>
         ) : null}
         {Platform.OS === "android" ? (
-          <SettingsSection>
+          <SettingsSection
+            footer={
+              !grant && AsyncResult.isSuccess(preferences) && preferences.value.backgroundRecording
+                ? gt`On-device transcription starts after you stop and can take as long as the recording.`
+                : undefined
+            }
+          >
             <SettingsSwitchRow
               label={gt`Keep recording in the background`}
               subtitle={gt`Keep the microphone on when you switch apps or lock the screen. When off, recording stops and saves to your draft.`}

@@ -23,6 +23,7 @@ import { createVoiceRecorder } from "../../native/voiceRecorder";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { getNativeShowcaseScene } from "../showcase/nativeShowcaseScene";
 import {
+  reconnectingFileTranscriber,
   resolveVoiceInputState,
   voiceInputBlocksSubmission,
   type VoiceTranscriber,
@@ -180,7 +181,15 @@ export const voiceInputAtom = Atom.make((get) => {
       rawAudio ? registry.get(rawAudioChoiceAtom) === true : registry.get(voiceInputAvailableAtom),
     getTranscriber: () => {
       const route = registry.get(voiceRouteAtom);
-      if (route) return route.transcriber;
+      if (route) {
+        if (Platform.OS !== "android" || !route.transcriber) return route.transcriber;
+        const grant = registry.get(voiceGrantAtom);
+        return reconnectingFileTranscriber(route.transcriber, () =>
+          registry.get(voiceGrantAtom) === grant
+            ? (registry.get(voiceRouteAtom)?.transcriber ?? null)
+            : null,
+        );
+      }
       const transcriber = registry.get(localVoiceTranscriberAtom);
       return transcriber === "checking" ? null : transcriber;
     },
@@ -230,7 +239,7 @@ export const voiceInputAtom = Atom.make((get) => {
     publishAudioLevels: (levels) => audioLevels.set(levels),
     keepAwake: () => keepScreenAwake(`voice-input:${++keepAwakeSequence}`),
   });
-  get.subscribe(voiceRouteAtom, () => {
+  get.subscribe<unknown>(Platform.OS === "android" ? voiceGrantAtom : voiceRouteAtom, () => {
     if (!session.getSnapshot().rawAudio) session.controller.cancel();
   });
   get.subscribe(rawAudioChoiceAtom, (enabled) => {

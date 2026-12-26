@@ -3,6 +3,7 @@ import type { RecorderState, RecordingStatus } from "expo-audio";
 import { msg, type Msg } from "gt-react-native";
 import { translatableMessage } from "@t3tools/client-runtime/errors";
 import { Platform } from "react-native";
+import { isAppActive, subscribeAppActive } from "../lib/appState";
 import type { NativeVoiceRecorder } from "../features/voice-input/lazyVoiceRecorder";
 
 import {
@@ -67,13 +68,30 @@ export async function getLocalVoiceTranscriber(): Promise<VoiceTranscriber | nul
                   ? Promise.resolve(null)
                   : runOperation(module, signal, "transcription-failed", (id) =>
                       startLive(id, uri, prepared.locale, prepared.mode),
-                    ),
+                    ).catch((error: unknown) => {
+                      // If Android suspended live recognition, replay the saved PCM on return.
+                      if (!signal.aborted && !isAppActive()) return null;
+                      throw error;
+                    }),
             }
           : {}),
-        transcribe: (uri, { signal }) =>
-          runOperation(module, signal, "transcription-failed", (id) =>
+        transcribe: async (uri, { signal }) => {
+          throwIfVoiceTranscriptionAborted(signal);
+          if (!isAppActive()) {
+            await new Promise<void>((resolve) => {
+              const resume = () => {
+                unsubscribe();
+                signal.removeEventListener("abort", resume);
+                resolve();
+              };
+              const unsubscribe = subscribeAppActive(resume);
+              signal.addEventListener("abort", resume, { once: true });
+            });
+          }
+          return runOperation(module, signal, "transcription-failed", (id) =>
             module.transcribe(id, uri, prepared.locale, prepared.mode),
-          ),
+          );
+        },
       };
     },
   };

@@ -11,7 +11,11 @@ import {
 } from "./controller.ts";
 import { msg, mSource } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
-import { VoiceTranscriptionError, type PreparedVoiceTranscription } from "./transcription.ts";
+import {
+  reconnectingFileTranscriber,
+  VoiceTranscriptionError,
+  type PreparedVoiceTranscription,
+} from "./transcription.ts";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -137,6 +141,28 @@ describe("environment voice input", () => {
     expect(commits.map((commit) => commit.text)).toEqual(raw ? [] : ["hello new text"]);
     expect(deleted).toEqual([recorder.uri]);
     expect(controller.currentState.phase).toBe("idle");
+  });
+
+  it("retries the backgrounded file on the restored connection", async () => {
+    const stale = vi.fn(async () => "stale");
+    const online = vi.fn(async () => "recovered");
+    const initial = { prepare: async () => preparedTranscription(stale) };
+    let current: typeof initial | null = initial;
+    const { controller, commits, recorder, deleted } = createHarness({
+      retryFailedRecording: true,
+      getTranscriber: () => reconnectingFileTranscriber(initial, () => current),
+    });
+    await controller.start();
+    current = null;
+    await controller.appMovedToBackground("finish");
+    expect(deleted).toEqual([]);
+    current = { prepare: async () => preparedTranscription(online) };
+    await controller.start();
+    expect(recorder.record).toHaveBeenCalledOnce();
+    expect(stale).not.toHaveBeenCalled();
+    expect(online).toHaveBeenCalledOnce();
+    expect(commits[0]?.text).toBe("hello recovered");
+    expect(deleted).toEqual([recorder.uri]);
   });
 
   it("commits raw audio in the background while the microphone is still releasing", async () => {
